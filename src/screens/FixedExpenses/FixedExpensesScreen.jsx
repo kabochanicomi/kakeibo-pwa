@@ -273,7 +273,6 @@ function FixedExpensesScreen({ onBack }) {
   const handleDelete = async () => {
     if (!window.confirm('この固定費を削除しますか？\n（既に生成済みの取引は残ります）')) return;
     await deleteFixedTemplate(formTarget.id);
-    await syncNow().catch(console.warn);
     await load();
     setFormTarget(null);
   };

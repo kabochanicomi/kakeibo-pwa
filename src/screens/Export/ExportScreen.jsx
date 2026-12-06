@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getAllTransactions } from '../../db';
 import { getPaymentMethods } from '../../utils/paymentSettings';
-import { fullBackupToFirestore, initFromFirestore, initFixedTemplatesFromFirestore } from '../../utils/sync';
+import { fullBackupToFirestore, restoreFromFirestore } from '../../utils/sync';
 import './ExportScreen.css';
 
 const TYPE_LABEL = { income: '収入', expense: '支出', saving: '貯蓄' };
@@ -69,7 +69,7 @@ function ExportScreen({ onBack }) {
   };
 
   const handleCloudBackup = async () => {
-    if (!window.confirm('端末内の全データをクラウドにバックアップします。\n既存のクラウドデータは上書きされます。よろしいですか？')) return;
+    if (!window.confirm('端末内の全データをクラウドにバックアップします。\n既存のクラウドデータは上書きされ、端末で削除した記録はクラウドからも削除されます。よろしいですか？')) return;
     setStatus('バックアップ中...');
     try {
       const count = await fullBackupToFirestore();
@@ -80,12 +80,11 @@ function ExportScreen({ onBack }) {
   };
 
   const handleCloudRestore = async () => {
-    if (!window.confirm('クラウドのデータを端末に復元します。\n（既存の端末データはそのままで、クラウドにしかないデータが追加されます）')) return;
+    if (!window.confirm('クラウドのデータを端末に復元します。\n（既存の端末データはそのままで、クラウドにしかないデータが追加されます。\n支払い方法の設定はクラウドの内容に置き換わります）')) return;
     setStatus('復元中...');
     try {
-      await initFromFirestore();
-      await initFixedTemplatesFromFirestore();
-      setStatus('✅ クラウドからの復元が完了しました');
+      const count = await restoreFromFirestore();
+      setStatus(`✅ クラウドから ${count} 件の取引を復元しました`);
     } catch (e) {
       setStatus(`❌ 復元失敗：${e.message}`);
     }

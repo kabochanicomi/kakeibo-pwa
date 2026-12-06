@@ -139,9 +139,14 @@ export async function deleteTransactionsWhere(predicate) {
   const targets = all.filter(predicate);
   if (targets.length === 0) return 0;
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
+    const tx = db.transaction([STORE, DELETES_STORE], 'readwrite');
     const store = tx.objectStore(STORE);
-    for (const r of targets) store.delete(r.id);
+    for (const r of targets) {
+      store.delete(r.id);
+      if (r.firestoreId) {
+        tx.objectStore(DELETES_STORE).add({ firestoreId: r.firestoreId, deletedAt: new Date().toISOString() });
+      }
+    }
     tx.oncomplete = () => resolve(targets.length);
     tx.onerror = () => reject(tx.error);
   });
@@ -155,11 +160,6 @@ export async function getAllTransactions() {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-}
-
-export async function getUnsyncedTransactions() {
-  const all = await getAllTransactions();
-  return all.filter((r) => !r.synced);
 }
 
 export async function saveTransactionFirestoreId(localId, firestoreId) {
@@ -262,16 +262,23 @@ export async function updateFixedTemplate(id, data) {
 export async function deleteFixedTemplate(id) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
-    const req = tx.objectStore(TEMPLATES_STORE).delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    const tx = db.transaction([TEMPLATES_STORE, DELETES_STORE], 'readwrite');
+    const store = tx.objectStore(TEMPLATES_STORE);
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const firestoreId = getReq.result?.firestoreId;
+      store.delete(id);
+      if (firestoreId) {
+        tx.objectStore(DELETES_STORE).add({
+          firestoreId,
+          collection: 'fixed_templates',
+          deletedAt: new Date().toISOString(),
+        });
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
-}
-
-export async function getUnsyncedFixedTemplates() {
-  const all = await getAllFixedTemplates();
-  return all.filter((t) => !t.synced);
 }
 
 export async function saveTemplateFirestoreId(localId, firestoreId) {

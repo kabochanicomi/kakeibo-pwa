@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { initSync } from './utils/sync';
-import { initPaymentMethods } from './utils/paymentSettings';
+import { clearPaymentMethods } from './utils/paymentSettings';
 import { clearAllTransactions } from './db';
 import LoginScreen from './screens/Login/LoginScreen';
 import CalendarScreen from './screens/Calendar/CalendarScreen';
@@ -32,10 +32,10 @@ function App() {
       if (currentUser) {
         if (lastUid && lastUid !== currentUser.uid) {
           clearAllTransactions().catch(console.warn);
+          clearPaymentMethods();
         }
         localStorage.setItem('kakeibo_last_uid', currentUser.uid);
         initSync(currentUser.uid);
-        initPaymentMethods(currentUser.uid).catch(console.warn);
         setUser(currentUser);
       } else {
         localStorage.removeItem('kakeibo_last_uid');

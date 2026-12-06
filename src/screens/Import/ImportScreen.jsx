@@ -1,6 +1,5 @@
 import { useState, useRef } from 'react';
 import { bulkAddTransactions, clearAllTransactions, getAllTransactions, deleteTransactionsWhere } from '../../db';
-import { syncNow, clearFirestoreTransactions, initFromFirestore } from '../../utils/sync';
 import { IMPORT_FORMATS } from '../../utils/importFormats';
 import { EXPENSE_TYPE_LABELS } from '../../constants/categories';
 import { auth } from '../../firebase';
@@ -53,7 +52,6 @@ function ImportScreen({ onBack }) {
   const [unknownRows, setUnknownRows] = useState([]);
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [showValid, setShowValid] = useState(false);
   const [showUnknown, setShowUnknown] = useState(false);
@@ -133,34 +131,18 @@ function ImportScreen({ onBack }) {
     try {
       const count = await bulkAddTransactions(data);
       setImporting(false);
-      setSyncing(true);
-      await syncNow();
-      setSyncing(false);
       setImportResult({ count, skipped: unknownRows.length });
     } catch {
       setError('インポート中にエラーが発生しました');
       setImporting(false);
-      setSyncing(false);
     }
   };
 
   const handleClearAll = async () => {
     setShowMenu(false);
-    if (!window.confirm('全データを削除しますか？この操作は取り消せません。')) return;
+    if (!window.confirm('端末内の取引データをすべて削除しますか？この操作は取り消せません。\n（クラウドのバックアップは残ります）')) return;
     await clearAllTransactions();
-    clearFirestoreTransactions().catch(console.warn);
     alert('全データを削除しました。');
-  };
-
-  const handleSyncFromFirestore = async () => {
-    setShowMenu(false);
-    if (!navigator.onLine) { alert('オフラインのため同期できません。'); return; }
-    try {
-      await initFromFirestore();
-      alert('Firestoreからの同期が完了しました。');
-    } catch {
-      alert('同期に失敗しました。');
-    }
   };
 
   const handleDeleteCorrupted = async () => {
@@ -170,7 +152,6 @@ function ImportScreen({ onBack }) {
       alert('不正な日付のデータは見つかりませんでした。');
     } else {
       alert(`${count}件の不正なデータを削除しました。`);
-      syncNow().catch(console.warn);
     }
   };
 
@@ -192,14 +173,11 @@ function ImportScreen({ onBack }) {
               <button
                 className="import-menu-item"
                 onClick={handleImport}
-                disabled={importing || syncing}
+                disabled={importing}
               >
-                📥 {importing ? 'インポート中...' : syncing ? 'Firestoreに同期中...' : `${validRows.length}件をインポート`}
+                📥 {importing ? 'インポート中...' : `${validRows.length}件をインポート`}
               </button>
             )}
-            <button className="import-menu-item" onClick={handleSyncFromFirestore}>
-              ☁️ Firestoreから取得
-            </button>
             <button className="import-menu-item" onClick={handleDeleteCorrupted}>
               🔧 不正な日付のデータを削除
             </button>
@@ -407,9 +385,9 @@ function ImportScreen({ onBack }) {
                   <button
                     className="import-btn"
                     onClick={handleImport}
-                    disabled={importing || syncing}
+                    disabled={importing}
                   >
-                    {importing ? 'インポート中...' : syncing ? 'Firestoreに同期中...' : `${validRows.length}件をインポート`}
+                    {importing ? 'インポート中...' : `${validRows.length}件をインポート`}
                   </button>
                 )}
               </>

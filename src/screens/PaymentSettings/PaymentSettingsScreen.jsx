@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { auth } from '../../firebase';
 import { getPaymentMethods, savePaymentMethods } from '../../utils/paymentSettings';
 import './PaymentSettingsScreen.css';
 
@@ -15,7 +14,6 @@ const GROUP_LABEL = Object.fromEntries(GROUP_OPTIONS.map((g) => [g.id, g.label])
 
 function PaymentSettingsScreen({ onBack }) {
   const [methods, setMethods] = useState(() => getPaymentMethods());
-  const [saving, setSaving] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newGroup, setNewGroup] = useState('other');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -87,17 +85,9 @@ function PaymentSettingsScreen({ onBack }) {
     setShowAddForm(false);
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await savePaymentMethods(auth.currentUser.uid, methods);
-      onBack();
-    } catch (e) {
-      console.warn('savePaymentMethods failed', e);
-      alert('保存に失敗しました');
-    } finally {
-      setSaving(false);
-    }
+  const handleSave = () => {
+    savePaymentMethods(methods);
+    onBack();
   };
 
   const renderItem = (m, isFirst, isLast) => (
@@ -147,8 +137,8 @@ function PaymentSettingsScreen({ onBack }) {
       <div className="ps-header">
         <button className="ps-back-btn" onClick={onBack}>‹ 戻る</button>
         <span className="ps-title">支払い方法の設定</span>
-        <button className="ps-save-btn" onClick={handleSave} disabled={saving}>
-          {saving ? '保存中...' : '保存'}
+        <button className="ps-save-btn" onClick={handleSave}>
+          保存
         </button>
       </div>
 
