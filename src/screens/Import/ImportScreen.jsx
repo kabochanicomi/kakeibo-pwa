@@ -66,6 +66,9 @@ function ImportScreen({ onBack }) {
     (fmt) => !fmt.allowedEmails || fmt.allowedEmails.includes(userEmail)
   );
 
+  const fileExt = format?.fileType ?? 'csv';
+  const fileLabel = fileExt.toUpperCase();
+
   const handleBack = () => {
     if (format && !importResult) {
       setFormat(null);
@@ -94,11 +97,16 @@ function ImportScreen({ onBack }) {
     setShowDup(false);
     try {
       const text = await readFileAsText(f, format.encoding ?? 'utf-8');
-      const { headers, rows } = parseCSV(text);
-      if (headers.length === 0) { setError('CSVの読み込みに失敗しました'); return; }
-      let mapped = format.mapper(headers, rows);
+      let mapped;
+      if (format.parse) {
+        mapped = format.parse(text);
+      } else {
+        const { headers, rows } = parseCSV(text);
+        if (headers.length === 0) { setError('CSVの読み込みに失敗しました'); return; }
+        mapped = format.mapper(headers, rows);
+      }
       if (mapped.length === 0) {
-        setError('対応するデータが見つかりませんでした。CSVのフォーマットを確認してください。');
+        setError(`対応するデータが見つかりませんでした。${fileLabel}の内容を確認してください。`);
         return;
       }
       if (format.filterDuplicates) {
@@ -120,8 +128,8 @@ function ImportScreen({ onBack }) {
   const handleDrop = (e) => {
     e.preventDefault();
     const f = e.dataTransfer.files[0];
-    if (f && f.name.endsWith('.csv')) handleFile(f);
-    else setError('CSVファイルを選択してください');
+    if (f && f.name.toLowerCase().endsWith(`.${fileExt}`)) handleFile(f);
+    else setError(`${fileLabel}ファイルを選択してください`);
   };
 
   const handleImport = async () => {
@@ -191,7 +199,7 @@ function ImportScreen({ onBack }) {
       <div className="import-body">
         {!format ? (
           <>
-            <p className="import-format-heading">取り込むCSVの種類を選択</p>
+            <p className="import-format-heading">取り込むファイルの種類を選択</p>
             {availableFormats.map((fmt) => (
               <button key={fmt.id} className="import-format-btn" onClick={() => setFormat(fmt)}>
                 <span className="import-format-icon">{fmt.icon}</span>
@@ -218,7 +226,7 @@ function ImportScreen({ onBack }) {
                 </>
               ) : (
                 <>
-                  <span className="import-dropzone-hint">CSVファイルをタップして選択</span>
+                  <span className="import-dropzone-hint">{fileLabel}ファイルをタップして選択</span>
                   <span className="import-dropzone-sub">またはここにドロップ</span>
                 </>
               )}
@@ -226,7 +234,7 @@ function ImportScreen({ onBack }) {
             <input
               ref={inputRef}
               type="file"
-              accept=".csv"
+              accept={`.${fileExt}`}
               style={{ display: 'none' }}
               onChange={(e) => handleFile(e.target.files[0])}
             />
@@ -235,7 +243,7 @@ function ImportScreen({ onBack }) {
 
             {dupSkipCount > 0 && !importResult && (
               <p className="import-error" style={{ background: '#fff8e1', borderColor: '#ffd54f', color: '#856404' }}>
-                ⚠️ 同日の高速道路データが既に存在するため {dupSkipCount}件をスキップしました
+                ⚠️ {format.duplicateMessage?.(dupSkipCount) ?? `同日の高速道路データが既に存在するため ${dupSkipCount}件をスキップしました`}
               </p>
             )}
 

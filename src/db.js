@@ -110,7 +110,7 @@ export async function bulkAddTransactions(dataArray) {
     const now = new Date().toISOString();
     for (const data of dataArray) {
       const yearMonth = data.date.slice(0, 7);
-      store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: now });
+      store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: data.created_at ?? now });
     }
     tx.oncomplete = () => resolve(dataArray.length);
     tx.onerror = () => reject(tx.error);

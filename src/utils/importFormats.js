@@ -60,3 +60,52 @@ export const IMPORT_FORMATS = [
     },
   },
 ];
+
+const VALID_TYPES = new Set(['income', 'expense', 'saving']);
+
+function mapKakeiboJSON(text) {
+  const data = JSON.parse(text);
+  if (!Array.isArray(data)) throw new Error('not an array');
+  return data.map((raw) => {
+    const { id: _id, synced: _synced, firestoreId: _firestoreId, yearMonth: _yearMonth, ...row } = raw ?? {};
+    const valid =
+      /^\d{4}-\d{2}-\d{2}$/.test(row.date ?? '') &&
+      VALID_TYPES.has(row.type) &&
+      Number.isFinite(row.amount);
+    return {
+      ...row,
+      amount: Number.isFinite(row.amount) ? row.amount : 0,
+      _unknown: !valid,
+      _raw_bunrui: valid ? row.category_label ?? '' : '形式エラー',
+    };
+  });
+}
+
+// 同じ内容の記録が複数あり得るため、件数単位で既存分だけをスキップする
+function filterKakeiboDuplicates(rows, existing) {
+  const key = (r) => [r.date, r.type, r.category, r.amount, r.store_name ?? '', r.memo ?? '', r.payment_method ?? '', r.created_at ?? ''].join('|');
+  const remaining = new Map();
+  for (const r of existing) remaining.set(key(r), (remaining.get(key(r)) ?? 0) + 1);
+  // 固定費は端末側で月ごとに自動生成されるため、同じ固定費・同じ月があれば重複とみなす
+  const fixedKey = (r) => `${r.fixed_template_id}|${r.date.slice(0, 7)}`;
+  const fixedExisting = new Set(existing.filter((r) => r.fixed_template_id).map(fixedKey));
+  return rows.filter((r) => {
+    if (r._unknown) return true;
+    if (r.fixed_template_id && fixedExisting.has(fixedKey(r))) return false;
+    const n = remaining.get(key(r)) ?? 0;
+    if (n === 0) return true;
+    remaining.set(key(r), n - 1);
+    return false;
+  });
+}
+
+IMPORT_FORMATS.push({
+  id: 'kakeibo_json',
+  label: '家計簿データ（JSON）',
+  description: 'このアプリでエクスポートしたJSONファイル',
+  icon: '💾',
+  fileType: 'json',
+  parse: mapKakeiboJSON,
+  filterDuplicates: filterKakeiboDuplicates,
+  duplicateMessage: (n) => `端末に既にある記録と同じ ${n}件をスキップしました`,
+});
