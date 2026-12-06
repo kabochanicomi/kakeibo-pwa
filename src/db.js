@@ -117,6 +117,28 @@ export async function bulkAddTransactions(dataArray) {
   });
 }
 
+// 確認と追加を1つのトランザクションで行い、同時に呼ばれても固定費が二重に生成されないようにする
+export async function addFixedTransactionsIfMissing(yearMonth, records) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    let added = 0;
+    const req = store.index('yearMonth').getAll(yearMonth);
+    req.onsuccess = () => {
+      const generated = new Set(req.result.map((r) => r.fixed_template_id).filter(Boolean));
+      const now = new Date().toISOString();
+      for (const data of records) {
+        if (generated.has(data.fixed_template_id)) continue;
+        store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: now });
+        added++;
+      }
+    };
+    tx.oncomplete = () => resolve(added);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function clearAllTransactions() {
   const db = await openDB();
   return new Promise((resolve, reject) => {
