@@ -66,11 +66,11 @@ function CalendarScreen({ onOpenReport, onOpenAnnualReport, onOpenImport, onOpen
       if (t.type === 'income') acc.income += t.amount;
       else if (t.type === 'expense') {
         acc.expense += t.amount;
-        if (t.expense_type !== 'fixed') acc.expenseNoFixed += t.amount;
+        if (t.expense_type === 'variable') acc.variableExpense += t.amount;
       }
       return acc;
     },
-    { income: 0, expense: 0, expenseNoFixed: 0 }
+    { income: 0, expense: 0, variableExpense: 0 }
   );
 
   const dailyMap = transactions.reduce((acc, t) => {
@@ -195,7 +195,7 @@ function CalendarScreen({ onOpenReport, onOpenAnnualReport, onOpenImport, onOpen
             <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#ff758c' }}>¥{summary.expense.toLocaleString()}</div>
             {summary.expense > 0 && (
               <div style={{ fontSize: '10px', color: '#ffaab8', marginTop: '1px' }}>
-                固定除く ¥{summary.expenseNoFixed.toLocaleString()}
+                変動費 ¥{summary.variableExpense.toLocaleString()}
               </div>
             )}
           </div>

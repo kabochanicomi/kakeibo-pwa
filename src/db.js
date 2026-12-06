@@ -110,9 +110,31 @@ export async function bulkAddTransactions(dataArray) {
     const now = new Date().toISOString();
     for (const data of dataArray) {
       const yearMonth = data.date.slice(0, 7);
-      store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: now });
+      store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: data.created_at ?? now });
     }
     tx.oncomplete = () => resolve(dataArray.length);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// 確認と追加を1つのトランザクションで行い、同時に呼ばれても固定費が二重に生成されないようにする
+export async function addFixedTransactionsIfMissing(yearMonth, records) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    let added = 0;
+    const req = store.index('yearMonth').getAll(yearMonth);
+    req.onsuccess = () => {
+      const generated = new Set(req.result.map((r) => r.fixed_template_id).filter(Boolean));
+      const now = new Date().toISOString();
+      for (const data of records) {
+        if (generated.has(data.fixed_template_id)) continue;
+        store.add({ ...data, yearMonth, synced: false, firestoreId: null, created_at: now });
+        added++;
+      }
+    };
+    tx.oncomplete = () => resolve(added);
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -139,9 +161,14 @@ export async function deleteTransactionsWhere(predicate) {
   const targets = all.filter(predicate);
   if (targets.length === 0) return 0;
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
+    const tx = db.transaction([STORE, DELETES_STORE], 'readwrite');
     const store = tx.objectStore(STORE);
-    for (const r of targets) store.delete(r.id);
+    for (const r of targets) {
+      store.delete(r.id);
+      if (r.firestoreId) {
+        tx.objectStore(DELETES_STORE).add({ firestoreId: r.firestoreId, deletedAt: new Date().toISOString() });
+      }
+    }
     tx.oncomplete = () => resolve(targets.length);
     tx.onerror = () => reject(tx.error);
   });
@@ -157,42 +184,18 @@ export async function getAllTransactions() {
   });
 }
 
-export async function getUnsyncedTransactions() {
-  const all = await getAllTransactions();
-  return all.filter((r) => !r.synced);
-}
-
-export async function saveTransactionFirestoreId(localId, firestoreId) {
+export async function assignFirestoreIds(storeName, pairs) {
+  if (pairs.length === 0) return;
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
-  });
-}
-
-export async function markSynced(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, synced: true, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const [localId, firestoreId] of pairs) {
+      const req = store.get(localId);
+      req.onsuccess = () => { if (req.result) store.put({ ...req.result, firestoreId }); };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -262,49 +265,22 @@ export async function updateFixedTemplate(id, data) {
 export async function deleteFixedTemplate(id) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
-    const req = tx.objectStore(TEMPLATES_STORE).delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function getUnsyncedFixedTemplates() {
-  const all = await getAllFixedTemplates();
-  return all.filter((t) => !t.synced);
-}
-
-export async function saveTemplateFirestoreId(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
+    const tx = db.transaction([TEMPLATES_STORE, DELETES_STORE], 'readwrite');
     const store = tx.objectStore(TEMPLATES_STORE);
-    const getReq = store.get(localId);
+    const getReq = store.get(id);
     getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      const firestoreId = getReq.result?.firestoreId;
+      store.delete(id);
+      if (firestoreId) {
+        tx.objectStore(DELETES_STORE).add({
+          firestoreId,
+          collection: 'fixed_templates',
+          deletedAt: new Date().toISOString(),
+        });
+      }
     };
-    getReq.onerror = () => reject(getReq.error);
-  });
-}
-
-export async function markFixedTemplateSynced(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
-    const store = tx.objectStore(TEMPLATES_STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, synced: true, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 }
 

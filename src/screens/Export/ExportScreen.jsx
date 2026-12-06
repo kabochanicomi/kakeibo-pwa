@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getAllTransactions } from '../../db';
 import { getPaymentMethods } from '../../utils/paymentSettings';
-import { fullBackupToFirestore, initFromFirestore, initFixedTemplatesFromFirestore } from '../../utils/sync';
+import { fullBackupToFirestore, restoreFromFirestore } from '../../utils/sync';
 import './ExportScreen.css';
 
 const TYPE_LABEL = { income: '収入', expense: '支出', saving: '貯蓄' };
@@ -48,6 +48,7 @@ function toCSV(transactions, pmMap) {
 
 function ExportScreen({ onBack }) {
   const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const exportCSV = async () => {
     setStatus('出力中...');
@@ -69,25 +70,32 @@ function ExportScreen({ onBack }) {
   };
 
   const handleCloudBackup = async () => {
-    if (!window.confirm('端末内の全データをクラウドにバックアップします。\n既存のクラウドデータは上書きされます。よろしいですか？')) return;
+    if (!window.confirm('端末内の全データをクラウドにバックアップします。\n既存のクラウドデータは上書きされ、端末で削除した記録はクラウドからも削除されます。よろしいですか？')) return;
+    setBusy(true);
     setStatus('バックアップ中...');
     try {
-      const count = await fullBackupToFirestore();
+      const count = await fullBackupToFirestore((done, total) => {
+        setStatus(`バックアップ中... ${done.toLocaleString()} / ${total.toLocaleString()} 件`);
+      });
       setStatus(`✅ ${count} 件をクラウドにバックアップしました`);
     } catch (e) {
-      setStatus(`❌ バックアップ失敗：${e.message}`);
+      setStatus(`❌ バックアップ失敗：${e.message}\n（途中まで送信済みの分は、もう一度実行すれば重複せずに上書きされます）`);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleCloudRestore = async () => {
-    if (!window.confirm('クラウドのデータを端末に復元します。\n（既存の端末データはそのままで、クラウドにしかないデータが追加されます）')) return;
+    if (!window.confirm('クラウドのデータを端末に復元します。\n（既存の端末データはそのままで、クラウドにしかないデータが追加されます。\n支払い方法の設定はクラウドの内容に置き換わります）')) return;
+    setBusy(true);
     setStatus('復元中...');
     try {
-      await initFromFirestore();
-      await initFixedTemplatesFromFirestore();
-      setStatus('✅ クラウドからの復元が完了しました');
+      const count = await restoreFromFirestore();
+      setStatus(`✅ クラウドから ${count} 件の取引を復元しました`);
     } catch (e) {
       setStatus(`❌ 復元失敗：${e.message}`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -128,14 +136,14 @@ function ExportScreen({ onBack }) {
         </div>
         <div className="ex-section">
           <div className="ex-section-label">クラウド（機種変・バックアップ用）</div>
-          <button className="ex-btn" onClick={handleCloudBackup}>
+          <button className="ex-btn" onClick={handleCloudBackup} disabled={busy}>
             <span className="ex-btn-icon">☁️</span>
             <div>
               <div className="ex-btn-title">クラウドにバックアップ</div>
               <div className="ex-btn-desc">全データをFirestoreに保存する</div>
             </div>
           </button>
-          <button className="ex-btn" onClick={handleCloudRestore}>
+          <button className="ex-btn" onClick={handleCloudRestore} disabled={busy}>
             <span className="ex-btn-icon">📲</span>
             <div>
               <div className="ex-btn-title">クラウドから復元</div>

@@ -1,6 +1,5 @@
 import { useState, useRef } from 'react';
 import { bulkAddTransactions, clearAllTransactions, getAllTransactions, deleteTransactionsWhere } from '../../db';
-import { syncNow, clearFirestoreTransactions, initFromFirestore } from '../../utils/sync';
 import { IMPORT_FORMATS } from '../../utils/importFormats';
 import { EXPENSE_TYPE_LABELS } from '../../constants/categories';
 import { auth } from '../../firebase';
@@ -53,7 +52,6 @@ function ImportScreen({ onBack }) {
   const [unknownRows, setUnknownRows] = useState([]);
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [showValid, setShowValid] = useState(false);
   const [showUnknown, setShowUnknown] = useState(false);
@@ -67,6 +65,9 @@ function ImportScreen({ onBack }) {
   const availableFormats = IMPORT_FORMATS.filter(
     (fmt) => !fmt.allowedEmails || fmt.allowedEmails.includes(userEmail)
   );
+
+  const fileExt = format?.fileType ?? 'csv';
+  const fileLabel = fileExt.toUpperCase();
 
   const handleBack = () => {
     if (format && !importResult) {
@@ -96,11 +97,16 @@ function ImportScreen({ onBack }) {
     setShowDup(false);
     try {
       const text = await readFileAsText(f, format.encoding ?? 'utf-8');
-      const { headers, rows } = parseCSV(text);
-      if (headers.length === 0) { setError('CSVの読み込みに失敗しました'); return; }
-      let mapped = format.mapper(headers, rows);
+      let mapped;
+      if (format.parse) {
+        mapped = format.parse(text);
+      } else {
+        const { headers, rows } = parseCSV(text);
+        if (headers.length === 0) { setError('CSVの読み込みに失敗しました'); return; }
+        mapped = format.mapper(headers, rows);
+      }
       if (mapped.length === 0) {
-        setError('対応するデータが見つかりませんでした。CSVのフォーマットを確認してください。');
+        setError(`対応するデータが見つかりませんでした。${fileLabel}の内容を確認してください。`);
         return;
       }
       if (format.filterDuplicates) {
@@ -122,8 +128,8 @@ function ImportScreen({ onBack }) {
   const handleDrop = (e) => {
     e.preventDefault();
     const f = e.dataTransfer.files[0];
-    if (f && f.name.endsWith('.csv')) handleFile(f);
-    else setError('CSVファイルを選択してください');
+    if (f && f.name.toLowerCase().endsWith(`.${fileExt}`)) handleFile(f);
+    else setError(`${fileLabel}ファイルを選択してください`);
   };
 
   const handleImport = async () => {
@@ -133,34 +139,18 @@ function ImportScreen({ onBack }) {
     try {
       const count = await bulkAddTransactions(data);
       setImporting(false);
-      setSyncing(true);
-      await syncNow();
-      setSyncing(false);
       setImportResult({ count, skipped: unknownRows.length });
     } catch {
       setError('インポート中にエラーが発生しました');
       setImporting(false);
-      setSyncing(false);
     }
   };
 
   const handleClearAll = async () => {
     setShowMenu(false);
-    if (!window.confirm('全データを削除しますか？この操作は取り消せません。')) return;
+    if (!window.confirm('端末内の取引データをすべて削除しますか？この操作は取り消せません。\n（クラウドのバックアップは残ります）')) return;
     await clearAllTransactions();
-    clearFirestoreTransactions().catch(console.warn);
     alert('全データを削除しました。');
-  };
-
-  const handleSyncFromFirestore = async () => {
-    setShowMenu(false);
-    if (!navigator.onLine) { alert('オフラインのため同期できません。'); return; }
-    try {
-      await initFromFirestore();
-      alert('Firestoreからの同期が完了しました。');
-    } catch {
-      alert('同期に失敗しました。');
-    }
   };
 
   const handleDeleteCorrupted = async () => {
@@ -170,7 +160,6 @@ function ImportScreen({ onBack }) {
       alert('不正な日付のデータは見つかりませんでした。');
     } else {
       alert(`${count}件の不正なデータを削除しました。`);
-      syncNow().catch(console.warn);
     }
   };
 
@@ -192,14 +181,11 @@ function ImportScreen({ onBack }) {
               <button
                 className="import-menu-item"
                 onClick={handleImport}
-                disabled={importing || syncing}
+                disabled={importing}
               >
-                📥 {importing ? 'インポート中...' : syncing ? 'Firestoreに同期中...' : `${validRows.length}件をインポート`}
+                📥 {importing ? 'インポート中...' : `${validRows.length}件をインポート`}
               </button>
             )}
-            <button className="import-menu-item" onClick={handleSyncFromFirestore}>
-              ☁️ Firestoreから取得
-            </button>
             <button className="import-menu-item" onClick={handleDeleteCorrupted}>
               🔧 不正な日付のデータを削除
             </button>
@@ -213,7 +199,7 @@ function ImportScreen({ onBack }) {
       <div className="import-body">
         {!format ? (
           <>
-            <p className="import-format-heading">取り込むCSVの種類を選択</p>
+            <p className="import-format-heading">取り込むファイルの種類を選択</p>
             {availableFormats.map((fmt) => (
               <button key={fmt.id} className="import-format-btn" onClick={() => setFormat(fmt)}>
                 <span className="import-format-icon">{fmt.icon}</span>
@@ -240,7 +226,7 @@ function ImportScreen({ onBack }) {
                 </>
               ) : (
                 <>
-                  <span className="import-dropzone-hint">CSVファイルをタップして選択</span>
+                  <span className="import-dropzone-hint">{fileLabel}ファイルをタップして選択</span>
                   <span className="import-dropzone-sub">またはここにドロップ</span>
                 </>
               )}
@@ -248,7 +234,7 @@ function ImportScreen({ onBack }) {
             <input
               ref={inputRef}
               type="file"
-              accept=".csv"
+              accept={`.${fileExt}`}
               style={{ display: 'none' }}
               onChange={(e) => handleFile(e.target.files[0])}
             />
@@ -257,7 +243,7 @@ function ImportScreen({ onBack }) {
 
             {dupSkipCount > 0 && !importResult && (
               <p className="import-error" style={{ background: '#fff8e1', borderColor: '#ffd54f', color: '#856404' }}>
-                ⚠️ 同日の高速道路データが既に存在するため {dupSkipCount}件をスキップしました
+                ⚠️ {format.duplicateMessage?.(dupSkipCount) ?? `同日の高速道路データが既に存在するため ${dupSkipCount}件をスキップしました`}
               </p>
             )}
 
@@ -407,9 +393,9 @@ function ImportScreen({ onBack }) {
                   <button
                     className="import-btn"
                     onClick={handleImport}
-                    disabled={importing || syncing}
+                    disabled={importing}
                   >
-                    {importing ? 'インポート中...' : syncing ? 'Firestoreに同期中...' : `${validRows.length}件をインポート`}
+                    {importing ? 'インポート中...' : `${validRows.length}件をインポート`}
                   </button>
                 )}
               </>

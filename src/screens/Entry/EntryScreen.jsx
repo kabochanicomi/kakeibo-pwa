@@ -33,6 +33,7 @@ function EntryScreen({ date, onClose, onSaved, editTransaction }) {
   const [paymentMethod, setPaymentMethod] = useState(editTransaction?.payment_method ?? null);
   const chipTouchStart = useRef(null);
   const [pressedChipId, setPressedChipId] = useState(null);
+  const [textFocused, setTextFocused] = useState(false);
 
   const loadDay = useCallback(async () => {
     const data = await getTransactionsByDate(date);
@@ -155,7 +156,7 @@ function EntryScreen({ date, onClose, onSaved, editTransaction }) {
             <div className="entry-scroll-area">
               {/* Amount display */}
               <div className="entry-amount" style={{ color: activeColor }}>
-                ¥{amount.toLocaleString()}<span className="entry-amount-cursor" />
+                ¥{amount.toLocaleString()}{!textFocused && <span className="entry-amount-cursor" />}
               </div>
 
               {/* Store name input */}
@@ -165,6 +166,8 @@ function EntryScreen({ date, onClose, onSaved, editTransaction }) {
                 placeholder="店名（任意）"
                 value={storeName}
                 onChange={(e) => setStoreName(e.target.value)}
+                onFocus={() => setTextFocused(true)}
+                onBlur={() => setTextFocused(false)}
               />
 
               {/* Memo input */}
@@ -174,6 +177,8 @@ function EntryScreen({ date, onClose, onSaved, editTransaction }) {
                 value={memo}
                 rows={2}
                 onChange={(e) => setMemo(e.target.value)}
+                onFocus={() => setTextFocused(true)}
+                onBlur={() => setTextFocused(false)}
               />
 
               {/* Payment chips (expense) → tap to advance / Category nav (income, saving) */}
@@ -217,7 +222,10 @@ function EntryScreen({ date, onClose, onSaved, editTransaction }) {
               )}
             </div>
 
-            <Calculator value={amount} onChange={setAmount} />
+            {/* テンキーは押下時にフォーカス移動を止めているため、明示的に外して金額入力へ戻す */}
+            <div style={{ flexShrink: 0 }} onPointerDownCapture={() => document.activeElement?.blur()}>
+              <Calculator value={amount} onChange={setAmount} />
+            </div>
 </>
         ) : (
           <>
