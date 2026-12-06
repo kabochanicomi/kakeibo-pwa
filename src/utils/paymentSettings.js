@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { firestore } from '../firebase';
 import { PAYMENT_METHODS as DEFAULTS } from '../constants/categories';
 
@@ -28,6 +28,6 @@ export async function backupPaymentMethods(uid) {
 }
 
 export async function restorePaymentMethods(uid) {
-  const snap = await getDoc(settingsRef(uid));
+  const snap = await getDocFromServer(settingsRef(uid));
   if (snap.exists()) savePaymentMethods(snap.data().methods);
 }

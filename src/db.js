@@ -184,37 +184,18 @@ export async function getAllTransactions() {
   });
 }
 
-export async function saveTransactionFirestoreId(localId, firestoreId) {
+export async function assignFirestoreIds(storeName, pairs) {
+  if (pairs.length === 0) return;
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
-  });
-}
-
-export async function markSynced(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    const store = tx.objectStore(STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, synced: true, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const [localId, firestoreId] of pairs) {
+      const req = store.get(localId);
+      req.onsuccess = () => { if (req.result) store.put({ ...req.result, firestoreId }); };
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -300,40 +281,6 @@ export async function deleteFixedTemplate(id) {
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function saveTemplateFirestoreId(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
-    const store = tx.objectStore(TEMPLATES_STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
-  });
-}
-
-export async function markFixedTemplateSynced(localId, firestoreId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
-    const store = tx.objectStore(TEMPLATES_STORE);
-    const getReq = store.get(localId);
-    getReq.onsuccess = () => {
-      const record = getReq.result;
-      if (!record) { resolve(); return; }
-      store.put({ ...record, synced: true, firestoreId });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    };
-    getReq.onerror = () => reject(getReq.error);
   });
 }
 

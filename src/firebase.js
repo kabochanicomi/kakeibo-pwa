@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBlMz64wqwmsfL2ZlRmI8DP5I9NlxEF5aA",
@@ -13,4 +13,5 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const firestore = getFirestore(app);
+// 未設定の項目（undefined）を含む記録があってもバックアップが失敗しないようにする
+export const firestore = initializeFirestore(app, { ignoreUndefinedProperties: true });
